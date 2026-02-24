@@ -1,0 +1,549 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+// ============================================================
+// CORE: Users, Employees, Departments, Teams
+// ============================================================
+
+model User {
+  id             String    @id @default(cuid())
+  email          String    @unique
+  hashedPassword String
+  name           String
+  role           String    @default("EMPLOYEE") // ADMIN | HR_MANAGER | TEAM_LEADER | EMPLOYEE
+  employeeId     String?   @unique
+  employee       Employee? @relation(fields: [employeeId], references: [id])
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  notificationPreferences NotificationPreference[]
+}
+
+model Employee {
+  id              String    @id @default(cuid())
+  employeeNumber  String    @unique
+  firstName       String
+  lastName        String
+  email           String    @unique
+  phone           String?
+  avatarUrl       String?
+  hireDate        DateTime
+  terminationDate DateTime?
+  status          String    @default("ACTIVE") // ACTIVE | INACTIVE | ON_LEAVE | TERMINATED
+  jobTitle        String
+  level           String?   // JR | MID | SR | LEAD | MANAGER | DIRECTOR | VP | C_LEVEL
+  salary          Float?
+  departmentId    String
+  department      Department @relation(fields: [departmentId], references: [id])
+  managerId       String?
+  manager         Employee?  @relation("ManagerReports", fields: [managerId], references: [id])
+  directReports   Employee[] @relation("ManagerReports")
+  teamId          String?
+  team            Team?      @relation(fields: [teamId], references: [id])
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  user                User?
+  skills              EmployeeSkill[]
+  careerPath          CareerPath?
+  givenReviews        Review[]          @relation("Reviewer")
+  receivedReviews     Review[]          @relation("Reviewee")
+  objectives          Objective[]
+  trainingEnrollments TrainingEnrollment[]
+  surveyResponses     SurveyResponse[]
+  oneOnOnesAsManager  OneOnOne[]        @relation("ManagerOneOnOne")
+  oneOnOnesAsEmployee OneOnOne[]        @relation("EmployeeOneOnOne")
+  feedbacks           Feedback[]        @relation("FeedbackFrom")
+  feedbacksReceived   Feedback[]        @relation("FeedbackTo")
+  wellbeingCheckins   WellbeingCheckin[]
+  talentAssessments   TalentAssessment[]
+  successionSlots     SuccessionCandidate[]
+  turnoverRisk        TurnoverRisk?
+  nineBoxPosition     NineBoxPosition?
+}
+
+model Department {
+  id          String     @id @default(cuid())
+  name        String     @unique
+  description String?
+  headId      String?
+  employees   Employee[]
+  teams       Team[]
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+}
+
+model Team {
+  id           String     @id @default(cuid())
+  name         String
+  departmentId String
+  department   Department @relation(fields: [departmentId], references: [id])
+  leaderId     String?
+  employees    Employee[]
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+}
+
+// ============================================================
+// MODULE 1: Turnover Analytics
+// ============================================================
+
+model TurnoverRisk {
+  id               String   @id @default(cuid())
+  employeeId       String   @unique
+  employee         Employee @relation(fields: [employeeId], references: [id])
+  riskScore        Float
+  riskLevel        String   // LOW | MEDIUM | HIGH | CRITICAL
+  factors          String   // JSON string
+  recommendation   String?
+  lastCalculatedAt DateTime @default(now())
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+}
+
+model TurnoverEvent {
+  id            String   @id @default(cuid())
+  employeeId    String
+  employeeName  String
+  departmentId  String
+  type          String   // VOLUNTARY | INVOLUNTARY | RETIREMENT | TRANSFER
+  reason        String?
+  exitDate      DateTime
+  tenure        Int
+  createdAt     DateTime @default(now())
+}
+
+// ============================================================
+// MODULE 2: Engagement & Surveys
+// ============================================================
+
+model Survey {
+  id          String           @id @default(cuid())
+  title       String
+  description String?
+  type        String           // ENGAGEMENT | ENPS | PULSE | CUSTOM
+  status      String           @default("DRAFT") // DRAFT | ACTIVE | CLOSED
+  startDate   DateTime?
+  endDate     DateTime?
+  isAnonymous Boolean          @default(true)
+  createdById String
+  questions   SurveyQuestion[]
+  responses   SurveyResponse[]
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+}
+
+model SurveyQuestion {
+  id        String             @id @default(cuid())
+  surveyId  String
+  survey    Survey             @relation(fields: [surveyId], references: [id], onDelete: Cascade)
+  text      String
+  type      String             // RATING | TEXT | MULTIPLE_CHOICE | ENPS
+  options   String?
+  order     Int
+  required  Boolean            @default(true)
+  answers   SurveyAnswer[]
+}
+
+model SurveyResponse {
+  id          String         @id @default(cuid())
+  surveyId    String
+  survey      Survey         @relation(fields: [surveyId], references: [id], onDelete: Cascade)
+  employeeId  String?
+  employee    Employee?      @relation(fields: [employeeId], references: [id])
+  answers     SurveyAnswer[]
+  submittedAt DateTime       @default(now())
+}
+
+model SurveyAnswer {
+  id         String         @id @default(cuid())
+  responseId String
+  response   SurveyResponse @relation(fields: [responseId], references: [id], onDelete: Cascade)
+  questionId String
+  question   SurveyQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  value      String
+}
+
+// ============================================================
+// MODULE 3: Career Development & Skills
+// ============================================================
+
+model Skill {
+  id                 String             @id @default(cuid())
+  name               String             @unique
+  category           String             // TECHNICAL | SOFT | LEADERSHIP | DOMAIN
+  description        String?
+  employees          EmployeeSkill[]
+  careerRequirements CareerLevelSkill[]
+}
+
+model EmployeeSkill {
+  id         String   @id @default(cuid())
+  employeeId String
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  skillId    String
+  skill      Skill    @relation(fields: [skillId], references: [id])
+  level      Int
+  assessedAt DateTime @default(now())
+
+  @@unique([employeeId, skillId])
+}
+
+model CareerLadder {
+  id          String        @id @default(cuid())
+  name        String
+  description String?
+  levels      CareerLevel[]
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+}
+
+model CareerLevel {
+  id             String             @id @default(cuid())
+  ladderId       String
+  ladder         CareerLadder       @relation(fields: [ladderId], references: [id], onDelete: Cascade)
+  title          String
+  levelNumber    Int
+  description    String?
+  minSalary      Float?
+  maxSalary      Float?
+  requiredSkills CareerLevelSkill[]
+}
+
+model CareerLevelSkill {
+  id            String      @id @default(cuid())
+  careerLevelId String
+  careerLevel   CareerLevel @relation(fields: [careerLevelId], references: [id], onDelete: Cascade)
+  skillId       String
+  skill         Skill       @relation(fields: [skillId], references: [id])
+  requiredLevel Int
+
+  @@unique([careerLevelId, skillId])
+}
+
+model CareerPath {
+  id             String   @id @default(cuid())
+  employeeId     String   @unique
+  employee       Employee @relation(fields: [employeeId], references: [id])
+  currentLevelId String?
+  targetLevelId  String?
+  notes          String?
+  targetDate     DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+// ============================================================
+// MODULE 4: Performance Reviews (360)
+// ============================================================
+
+model ReviewCycle {
+  id        String   @id @default(cuid())
+  name      String
+  type      String   // ANNUAL | SEMI_ANNUAL | QUARTERLY | 360
+  status    String   @default("DRAFT") // DRAFT | IN_PROGRESS | CALIBRATION | COMPLETED
+  startDate DateTime
+  endDate   DateTime
+  reviews   Review[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Review {
+  id            String             @id @default(cuid())
+  cycleId       String
+  cycle         ReviewCycle        @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+  revieweeId    String
+  reviewee      Employee           @relation("Reviewee", fields: [revieweeId], references: [id])
+  reviewerId    String
+  reviewer      Employee           @relation("Reviewer", fields: [reviewerId], references: [id])
+  relationship  String             // SELF | MANAGER | PEER | DIRECT_REPORT
+  status        String             @default("PENDING")
+  overallRating Float?
+  strengths     String?
+  improvements  String?
+  comments      String?
+  competencies  ReviewCompetency[]
+  submittedAt   DateTime?
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+}
+
+model Competency {
+  id          String             @id @default(cuid())
+  name        String             @unique
+  description String?
+  category    String             // CORE | LEADERSHIP | TECHNICAL | BEHAVIORAL
+  reviews     ReviewCompetency[]
+}
+
+model ReviewCompetency {
+  id           String     @id @default(cuid())
+  reviewId     String
+  review       Review     @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  competencyId String
+  competency   Competency @relation(fields: [competencyId], references: [id])
+  rating       Float
+  comment      String?
+
+  @@unique([reviewId, competencyId])
+}
+
+// ============================================================
+// MODULE 5: OKR/Goals & 9-Box
+// ============================================================
+
+model Objective {
+  id          String      @id @default(cuid())
+  employeeId  String
+  employee    Employee    @relation(fields: [employeeId], references: [id])
+  title       String
+  description String?
+  type        String      // INDIVIDUAL | TEAM | COMPANY
+  status      String      @default("ON_TRACK")
+  progress    Float       @default(0)
+  startDate   DateTime
+  dueDate     DateTime
+  parentId    String?
+  keyResults  KeyResult[]
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+}
+
+model KeyResult {
+  id           String    @id @default(cuid())
+  objectiveId  String
+  objective    Objective @relation(fields: [objectiveId], references: [id], onDelete: Cascade)
+  title        String
+  metricType   String    // PERCENTAGE | NUMBER | CURRENCY | BOOLEAN
+  currentValue Float     @default(0)
+  targetValue  Float
+  unit         String?
+  progress     Float     @default(0)
+  updatedAt    DateTime  @updatedAt
+}
+
+model NineBoxPosition {
+  id          String   @id @default(cuid())
+  employeeId  String   @unique
+  employee    Employee @relation(fields: [employeeId], references: [id])
+  performance Float
+  potential   Float
+  notes       String?
+  assessedAt  DateTime @default(now())
+  assessedBy  String
+}
+
+// ============================================================
+// MODULE 6: Training & Development
+// ============================================================
+
+model Training {
+  id            String               @id @default(cuid())
+  title         String
+  description   String?
+  type          String               // ONLINE | IN_PERSON | WORKSHOP | MENTORING | CERTIFICATION
+  provider      String?
+  duration      Int
+  cost          Float?
+  skillsCovered String               // JSON
+  status        String               @default("ACTIVE")
+  enrollments   TrainingEnrollment[]
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+}
+
+model TrainingEnrollment {
+  id             String    @id @default(cuid())
+  trainingId     String
+  training       Training  @relation(fields: [trainingId], references: [id], onDelete: Cascade)
+  employeeId     String
+  employee       Employee  @relation(fields: [employeeId], references: [id])
+  status         String    @default("ENROLLED")
+  enrolledAt     DateTime  @default(now())
+  completedAt    DateTime?
+  score          Float?
+  feedback       String?
+  preSkillLevel  Int?
+  postSkillLevel Int?
+
+  @@unique([trainingId, employeeId])
+}
+
+// ============================================================
+// MODULE 7: People Analytics
+// ============================================================
+
+model AnalyticsSnapshot {
+  id                  String   @id @default(cuid())
+  date                DateTime
+  totalHeadcount      Int
+  activeEmployees     Int
+  newHires            Int
+  terminations        Int
+  avgTenure           Float
+  avgSalary           Float?
+  turnoverRate        Float
+  engagementScore     Float?
+  departmentBreakdown String   // JSON
+  createdAt           DateTime @default(now())
+}
+
+// ============================================================
+// MODULE 8: Communication
+// ============================================================
+
+model OneOnOne {
+  id          String          @id @default(cuid())
+  managerId   String
+  manager     Employee        @relation("ManagerOneOnOne", fields: [managerId], references: [id])
+  employeeId  String
+  employee    Employee        @relation("EmployeeOneOnOne", fields: [employeeId], references: [id])
+  scheduledAt DateTime
+  duration    Int             @default(30)
+  status      String          @default("SCHEDULED")
+  notes       String?
+  actionItems String?
+  mood        Int?
+  topics      OneOnOneTopic[]
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+}
+
+model OneOnOneTopic {
+  id         String   @id @default(cuid())
+  oneOnOneId String
+  oneOnOne   OneOnOne @relation(fields: [oneOnOneId], references: [id], onDelete: Cascade)
+  title      String
+  notes      String?
+  owner      String   // MANAGER | EMPLOYEE
+  completed  Boolean  @default(false)
+}
+
+model Feedback {
+  id        String   @id @default(cuid())
+  fromId    String
+  from      Employee @relation("FeedbackFrom", fields: [fromId], references: [id])
+  toId      String
+  to        Employee @relation("FeedbackTo", fields: [toId], references: [id])
+  type      String   // PRAISE | CONSTRUCTIVE | SUGGESTION
+  content   String
+  isPublic  Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
+
+// ============================================================
+// MODULE 9: Succession Planning
+// ============================================================
+
+model TalentAssessment {
+  id               String   @id @default(cuid())
+  employeeId       String
+  employee         Employee @relation(fields: [employeeId], references: [id])
+  isHighPotential  Boolean  @default(false)
+  readiness        String   // NOW | ONE_YEAR | TWO_PLUS_YEARS | NOT_READY
+  strengths        String?
+  developmentAreas String?
+  notes            String?
+  assessedAt       DateTime @default(now())
+  assessedBy       String
+}
+
+model SuccessionPlan {
+  id            String                @id @default(cuid())
+  positionTitle String
+  departmentId  String
+  incumbentId   String?
+  priority      String                @default("MEDIUM")
+  status        String                @default("ACTIVE")
+  candidates    SuccessionCandidate[]
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+}
+
+model SuccessionCandidate {
+  id               String         @id @default(cuid())
+  successionPlanId String
+  successionPlan   SuccessionPlan @relation(fields: [successionPlanId], references: [id], onDelete: Cascade)
+  employeeId       String
+  employee         Employee       @relation(fields: [employeeId], references: [id])
+  readiness        String
+  developmentPlan  String?
+  ranking          Int            @default(0)
+
+  @@unique([successionPlanId, employeeId])
+}
+
+// ============================================================
+// MODULE 10: Wellbeing & Burnout
+// ============================================================
+
+model WellbeingCheckin {
+  id               String   @id @default(cuid())
+  employeeId       String
+  employee         Employee @relation(fields: [employeeId], references: [id])
+  date             DateTime @default(now())
+  energyLevel      Int
+  stressLevel      Int
+  workloadRating   Int
+  sleepQuality     Int?
+  workLifeBalance  Int
+  mood             Int
+  notes            String?
+  burnoutRiskScore Float?
+}
+
+// ============================================================
+// PLATFORM: Integrations, Webhooks, Notifications
+// ============================================================
+
+model IntegrationConfig {
+  id           String    @id @default(cuid())
+  type         String    @unique // EMAIL | SLACK | TEAMS
+  enabled      Boolean   @default(false)
+  config       String    @default("{}") // JSON string (SMTP settings, webhook URLs, etc.)
+  status       String    @default("DISCONNECTED") // CONNECTED | DISCONNECTED | ERROR
+  lastTestedAt DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+}
+
+model WebhookEndpoint {
+  id           String    @id @default(cuid())
+  name         String
+  url          String
+  secret       String
+  events       String    @default("[]") // JSON array of event names
+  enabled      Boolean   @default(true)
+  lastCalledAt DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+}
+
+model NotificationPreference {
+  id      String  @id @default(cuid())
+  userId  String
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  channel String  // EMAIL | SLACK | IN_APP
+  event   String  // burnout_alert | feedback_received | survey_reminder | etc.
+  enabled Boolean @default(true)
+
+  @@unique([userId, channel, event])
+}
+
+model NotificationLog {
+  id          String    @id @default(cuid())
+  recipientId String
+  channel     String    // EMAIL | SLACK | TEAMS | IN_APP
+  event       String
+  subject     String
+  body        String
+  status      String    @default("PENDING") // PENDING | SENT | FAILED
+  error       String?
+  sentAt      DateTime?
+  createdAt   DateTime  @default(now())
+}
